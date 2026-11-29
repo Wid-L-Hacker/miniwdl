@@ -572,6 +572,51 @@ class TestEval(unittest.TestCase):
             stdlib = WDL.StdLib.Base("1.0")
             WDL.parse_expr("{(false, false): 0, (false, true): 1}").infer_type(WDL.Env.Bindings(), stdlib).eval(WDL.Env.Bindings(), stdlib).json
 
+    def test_map_literal_all_none_values(self):
+        # a map literal whose values are all None: the values unify to an
+        # optional Any, which is a usable (optional) value type -- as with
+        # an all-None array literal -- not an indeterminate type
+        stdlib = WDL.StdLib.Base("1.2")
+        for src, expected_json in [
+            ('{"a": None}', {"a": None}),
+            ('{"a": None, "b": None}', {"a": None, "b": None}),
+        ]:
+            expr = WDL.parse_expr(src, version="1.2").infer_type(WDL.Env.Bindings(), stdlib)
+            self.assertEqual(str(expr.type), "Map[String,None]")
+            val = expr.eval(WDL.Env.Bindings(), stdlib)
+            self.assertEqual(val.json, expected_json)
+            for _, v in val.value:
+                self.assertIsInstance(v, WDL.Value.Null)
+
+        # the motivating declaration typechecks: the all-None map coerces
+        # to a map with optional value type
+        doc = WDL.parse_document(
+            """
+            version 1.2
+            workflow w {
+                Map[String,String?] m = {"a": None}
+                output {
+                    Map[String,String?] out = m
+                }
+            }
+            """
+        )
+        doc.typecheck()
+
+        # a None among other values still unifies with their type
+        expr = WDL.parse_expr('{"a": None, "b": "x"}', version="1.2").infer_type(
+            WDL.Env.Bindings(), stdlib
+        )
+        self.assertEqual(str(expr.type), "Map[String,String?]")
+
+        # keys are a different matter: a None key remains indeterminate,
+        # as does a value whose type is a non-optional Any
+        with self.assertRaises(WDL.Error.IndeterminateType):
+            WDL.parse_expr('{None: "x"}', version="1.2").infer_type(WDL.Env.Bindings(), stdlib)
+        with self.assertRaises(WDL.Error.IndeterminateType):
+            WDL.parse_expr('{"a": read_json("x.json")}', version="1.2").infer_type(
+                WDL.Env.Bindings(), stdlib
+            )
     def test_errors(self):
         self._test_tuples(
             ("1 + bogus(2)", "(Ln 1, Col 5) No such function: bogus", WDL.Error.NoSuchFunction)
