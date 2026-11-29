@@ -1757,13 +1757,16 @@ class TestDirectoryIO(RunnerTestCase):
 
     def test_input_json_file_relative_path_cwd_fallback(self):
         # found only relative to the working directory: resolve there (deprecated
-        # fallback), with one consolidated warning giving a count and example path
+        # fallback), with one warning naming the path; inputs resolving relative
+        # to the input file draw no warning
         target = self._input_json_fixture()
         os.makedirs(os.path.join(self._dir, "cwd", "data"))
         with open(os.path.join(self._dir, "cwd", "data", "only_cwd.txt"), mode="w") as outfile:
             print("only_cwd", file=outfile)
         with open(os.path.join(self._dir, "inputs", "fallback.json"), mode="w") as outfile:
-            json.dump({"w.plain": "data/only_cwd.txt"}, outfile)
+            json.dump(
+                {"w.plain": "data/only_cwd.txt", "w.arr": ["data/a.txt", "data/b.txt"]}, outfile
+            )
 
         old_cwd = os.getcwd()
         try:
@@ -1780,7 +1783,6 @@ class TestDirectoryIO(RunnerTestCase):
             os.chdir(old_cwd)
         assert len(logs.records) == 1
         msg = logs.records[0].getMessage()
-        assert "count: 1" in msg
         assert os.path.join(self._dir, "inputs", "fallback.json") in msg
         assert "resolved against the working directory" in msg
         assert "data/only_cwd.txt" in msg
@@ -1791,12 +1793,18 @@ class TestDirectoryIO(RunnerTestCase):
         assert os.path.realpath(got["plain"].value) == os.path.realpath(
             os.path.join(self._dir, "cwd", "data", "only_cwd.txt")
         )
+        data_dir = os.path.join(self._dir, "inputs", "data")
+        assert [v.value for v in got["arr"].value] == [
+            os.path.join(data_dir, "a.txt"),
+            os.path.join(data_dir, "b.txt"),
+        ]
 
-    def test_input_json_file_relative_path_cwd_fallback_consolidated(self):
-        # several fallbacks in one input file: exactly one warning, with count & examples
+    def test_input_json_file_relative_path_cwd_fallback_per_path(self):
+        # several fallbacks in one input file: one warning per fallback path,
+        # each naming its own path
         target = self._input_json_fixture()
         os.makedirs(os.path.join(self._dir, "cwd", "data"))
-        fns = ["c1.txt", "c2.txt", "c3.txt"]
+        fns = ["c1.txt", "c2.txt"]
         for fn in fns:
             with open(os.path.join(self._dir, "cwd", "data", fn), mode="w") as outfile:
                 print(fn, file=outfile)
@@ -1816,11 +1824,14 @@ class TestDirectoryIO(RunnerTestCase):
                 )
         finally:
             os.chdir(old_cwd)
-        assert len(logs.records) == 1
-        msg = logs.records[0].getMessage()
-        assert "count: 3" in msg
-        assert "data/c1.txt" in msg and "data/c2.txt" in msg
-        assert "deprecated" in msg
+        assert len(logs.records) == len(fns)
+        msgs = [rec.getMessage() for rec in logs.records]
+        for fn in fns:
+            assert sum(("data/" + fn) in msg for msg in msgs) == 1
+        for msg in msgs:
+            assert "resolved against the working directory" in msg
+            assert "deprecated" in msg
+            assert "count:" not in msg
         got = {b.name: b.value for b in env}
         # (realpath: the resolved paths derive from the process working directory,
         # which may differ textually from self._dir through symlinks, e.g. macOS /var)
@@ -1889,7 +1900,7 @@ class TestDirectoryIO(RunnerTestCase):
     def test_input_json_file_relative_path_file_shadowed_by_directory(self):
         # a same-named *directory* relative to the input file doesn't count as a
         # candidate for a File input, so the valid file relative to the working
-        # directory is used instead (with the consolidated fallback warning)
+        # directory is used instead (with the fallback warning)
         target = self._input_json_fixture()
         os.remove(os.path.join(self._dir, "inputs", "data", "plain.txt"))
         os.makedirs(os.path.join(self._dir, "inputs", "data", "plain.txt"))
@@ -1914,7 +1925,6 @@ class TestDirectoryIO(RunnerTestCase):
             os.chdir(old_cwd)
         assert len(logs.records) == 1
         msg = logs.records[0].getMessage()
-        assert "count: 1" in msg
         assert "resolved against the working directory" in msg
         assert "deprecated" in msg
         assert "data/plain.txt" in msg
@@ -1926,7 +1936,7 @@ class TestDirectoryIO(RunnerTestCase):
     def test_input_json_file_relative_path_directory_shadowed_by_file(self):
         # a same-named *file* relative to the input file doesn't count as a
         # candidate for a Directory input, so the valid directory relative to the
-        # working directory is used instead (with the consolidated fallback warning)
+        # working directory is used instead (with the fallback warning)
         target = self._input_json_fixture()
         os.rmdir(os.path.join(self._dir, "inputs", "data", "subdir"))
         with open(os.path.join(self._dir, "inputs", "data", "subdir"), mode="w") as outfile:
@@ -1950,7 +1960,6 @@ class TestDirectoryIO(RunnerTestCase):
             os.chdir(old_cwd)
         assert len(logs.records) == 1
         msg = logs.records[0].getMessage()
-        assert "count: 1" in msg
         assert "resolved against the working directory" in msg
         assert "deprecated" in msg
         assert "data/subdir" in msg
@@ -2035,8 +2044,7 @@ class TestDirectoryIO(RunnerTestCase):
         assert "Directory not found" in str(ctx.exception)
 
     def test_input_json_file_relative_path_cwd_fallback_deduped(self):
-        # the same relative path bound to multiple inputs counts once in the
-        # consolidated fallback warning
+        # the same relative path bound to multiple inputs warns once
         target = self._input_json_fixture()
         os.makedirs(os.path.join(self._dir, "cwd", "data"))
         with open(os.path.join(self._dir, "cwd", "data", "only_cwd.txt"), mode="w") as outfile:
@@ -2061,7 +2069,6 @@ class TestDirectoryIO(RunnerTestCase):
             os.chdir(old_cwd)
         assert len(logs.records) == 1
         msg = logs.records[0].getMessage()
-        assert "count: 1" in msg
         assert msg.count("data/only_cwd.txt") == 1
 
     def test_input_json_file_pipe_uses_cwd(self):

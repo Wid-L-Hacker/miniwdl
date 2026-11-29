@@ -1235,10 +1235,11 @@ def runner_input_json_file(
             return validate_input_path(path, directory, downloadable, root)
 
         ans = Value.rewrite_env_paths(ans, rewrite_input_path)
-        # warn once per input file rather than per path (these stay empty without input_dir)
+        # warn once per path that used the working-directory fallback (these stay
+        # empty without input_dir)
         if logger is None:
             logger = logging.getLogger("miniwdl-run")
-        if fallback_paths:
+        for fallback_path in fallback_paths:
             logger.warning(
                 _(
                     "relative paths in input file not found relative to its directory, so"
@@ -1246,8 +1247,7 @@ def runner_input_json_file(
                     " deprecated (make paths relative to the input file, or absolute)",
                     input_file=input_file,
                     input_dir=input_dir,
-                    count=len(fallback_paths),
-                    examples=list(fallback_paths)[:2],
+                    path=fallback_path,
                 )
             )
         if ambiguous_paths:
