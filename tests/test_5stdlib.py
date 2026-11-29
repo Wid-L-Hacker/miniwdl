@@ -31,7 +31,7 @@ class TestStdLib(unittest.TestCase):
                     inputs, doc.tasks[0].available_inputs, doc.tasks[0].required_inputs
                 )
             rundir, outputs = WDL.runtime.run(
-                cfg, doc.tasks[0], (inputs or WDL.Env.Bindings()), run_dir=self._dir, max_tasks=1
+                cfg, doc.tasks[0], (inputs or WDL.Env.Bindings()), run_dir=self._dir
             )
         except WDL.runtime.RunFailed as exn:
             if expected_exception:
@@ -62,7 +62,7 @@ class TestStdLib(unittest.TestCase):
                     inputs, doc.tasks[0].available_inputs, doc.tasks[0].required_inputs
                 )
             rundir, outputs = WDL.runtime.run(
-                cfg, doc.tasks[0], (inputs or WDL.Env.Bindings()), run_dir=self._dir, max_tasks=1
+                cfg, doc.tasks[0], (inputs or WDL.Env.Bindings()), run_dir=self._dir
             )
         except WDL.runtime.RunFailed as exn:
             if expected_exception:

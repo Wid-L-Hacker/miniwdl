@@ -313,6 +313,81 @@ class TestLocalize(unittest.TestCase):
             self.assertFalse(captured["cfg"]["download_cache"].get_bool("get"))
 
 
+class TestRuntimeRunKwargs(unittest.TestCase):
+    # WDL.runtime.run() dispatches to run_local_task / run_local_workflow, whose
+    # signatures define the accepted kwargs. A legacy max_tasks kwarg used to be
+    # silently dropped for tasks but passed through to run_local_workflow, which
+    # rejects it -- the same call succeeded or failed depending on the executable
+    # kind. The entrypoints are stubbed with their real signatures (no **kwargs),
+    # so any kwarg they don't accept raises TypeError exactly as in production,
+    # without needing a container backend.
+    def _cfg(self):
+        return WDL.runtime.config.Loader(logging.getLogger(self.id()), [])
+
+    def _exes(self):
+        task = WDL.parse_document(
+            "version 1.0\ntask t {\n command {\n  echo hi\n }\n}\n"
+        ).tasks[0]
+        workflow = WDL.parse_document(
+            'version 1.0\nworkflow w {\n output {\n  String s = "x"\n }\n}\n'
+        ).workflow
+        return task, workflow
+
+    def _stub_entrypoints(self):
+        captured = {}
+
+        def fake_task(cfg, exe, inputs, run_id=None, run_dir=None, logger_prefix=None):
+            captured["task"] = {
+                "run_id": run_id,
+                "run_dir": run_dir,
+                "logger_prefix": logger_prefix,
+            }
+            return ("task_dir", inputs)
+
+        def fake_workflow(cfg, exe, inputs, run_id=None, run_dir=None, logger_prefix=None):
+            captured["workflow"] = {
+                "run_id": run_id,
+                "run_dir": run_dir,
+                "logger_prefix": logger_prefix,
+            }
+            return ("workflow_dir", inputs)
+
+        return captured, fake_task, fake_workflow
+
+    def test_max_tasks_rejected_for_tasks_and_workflows(self):
+        task, workflow = self._exes()
+        _, fake_task, fake_workflow = self._stub_entrypoints()
+        with patch.object(WDL.runtime, "run_local_task", fake_task), patch.object(
+            WDL.runtime, "run_local_workflow", fake_workflow
+        ):
+            for exe in (task, workflow):
+                with self.assertRaises(TypeError, msg=exe.name):
+                    WDL.runtime.run(
+                        self._cfg(), exe, WDL.Env.Bindings(), max_tasks=2
+                    )
+
+    def test_supported_kwargs_forwarded_for_tasks_and_workflows(self):
+        task, workflow = self._exes()
+        captured, fake_task, fake_workflow = self._stub_entrypoints()
+        with patch.object(WDL.runtime, "run_local_task", fake_task), patch.object(
+            WDL.runtime, "run_local_workflow", fake_workflow
+        ):
+            for exe, kind in ((task, "task"), (workflow, "workflow")):
+                run_dir, _ = WDL.runtime.run(
+                    self._cfg(),
+                    exe,
+                    WDL.Env.Bindings(),
+                    run_id="R",
+                    run_dir="/tmp",
+                    logger_prefix=["wdl"],
+                )
+                self.assertEqual(run_dir, kind + "_dir")
+                self.assertEqual(
+                    captured[kind],
+                    {"run_id": "R", "run_dir": "/tmp", "logger_prefix": ["wdl"]},
+                )
+
+
 class TestEvalCLI(unittest.TestCase):
     def test_declaration_values_are_coerced_to_declared_type(self):
         # miniwdl eval must bind each declaration's value coerced to its declared

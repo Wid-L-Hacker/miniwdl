@@ -41,6 +41,8 @@ def run(
     :param run_dir: directory under which to create a timestamp-named subdirectory for this run
                     (defaults to current working directory).
                     If the final path component is ``.`` then operate in run_dir directly.
+    :param logger_prefix: components of the run's logger name, to which the executable's own
+                    component is appended; defaults to ``["wdl"]``
     :return: ``(run_dir, outputs_env)``
 
     Typical usage:
@@ -62,7 +64,5 @@ def run(
        # Generate JSON-like outputs dict, with keys namespaced by the executable name
        outputs_dict = WDL.values_to_json(outputs_env, exe.name)
     """
-    if "max_tasks" in run_kwargs and isinstance(exe, Tree.Task):
-        del run_kwargs["max_tasks"]  # N/A to run_local_task
     entrypoint = run_local_task if isinstance(exe, Tree.Task) else run_local_workflow
     return entrypoint(cfg, exe, inputs, **run_kwargs)  # type: ignore
